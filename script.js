@@ -1,21 +1,12 @@
-/* script.js - AnalyticsPro
-   Requisitos:
-   - load data from procesar.php?accion=cargarDatos
-   - search by text + suggestions
-   - stats (max,min,sum,mean,mode,var,std)
-   - charts: line, histogram, scatter (Chart.js)
-   - compare two countries or two years (each filter optional)
-   - export shown data to Excel (SheetJS)
-*/
-
-const ENDPOINT = "procesar.php?accion=cargarDatos"; // usa tu procesar.php existente
+// script.js - AnalyticsPro Dashboard
+const ENDPOINT = "procesar.php?accion=cargarDatos";
 
 // estado global
-let datos = [];           // {pais, año, valor}
-let paises = [];          // lista de países
-let anios = [];           // lista de años (números)
-let ultimoFiltro = { type: null, descripcion: '' }; // info para nombrar excel
-let ultimoResultado = []; // array de objetos mostrados actualmente para exportar
+let datos = [];
+let paises = [];
+let anios = [];
+let ultimoFiltro = { type: null, descripcion: '' };
+let ultimoResultado = [];
 
 // chart instances
 let charts = {
@@ -43,223 +34,497 @@ function inicializarUI(){
     document.getElementById('btnCompararAnios').addEventListener('click', () => compararAnios());
     document.getElementById('btnLimpiar').addEventListener('click', limpiarFiltros);
     document.getElementById('btnExportar').addEventListener('click', exportarExcel);
+    
+    // Event listeners para descarga de gráficos
+    document.querySelectorAll('.btn-icon').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const chartId = this.getAttribute('data-chart');
+            descargarGrafico(chartId);
+        });
+    });
+
+    // Enter para buscar
+    document.getElementById('paisInput').addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') buscarPorTexto();
+    });
 }
 
-// Cargar datos del servidor (procesar.php)
+// Cargar datos del servidor
 async function cargarDatos(){
     try {
         setLoading(true);
         const res = await fetch(ENDPOINT);
         const json = await res.json();
+        
         if (!json.success) throw new Error(json.error || "Error cargando datos");
+        
+        // Mapeo correcto de datos según la estructura de tu BD
         datos = json.data.map(d => ({
             pais: d.pais,
             año: Number(d.año),
             valor: Number(d.valor)
         }));
-        paises = json.paises.slice();
-        anios = Array.from(new Set(json.años.map(y => Number(y)))).sort((a,b)=>a-b);
+        
+        paises = json.paises ? json.paises.slice() : [];
+        anios = json.años ? Array.from(new Set(json.años.map(y => Number(y)))).sort((a,b)=>a-b) : [];
 
-        // llenar selects
         poblarSelects();
-        // meta info
-        document.getElementById('metaDataset').textContent = json.csvPath || 'CSV';
+        
+        // Ocultar la ruta completa del CSV, mostrar solo el nombre del archivo
+        const csvPath = json.csvPath || '';
+        const fileName = csvPath.split('/').pop() || csvPath.split('\\').pop() || 'dataset.csv';
+        document.getElementById('metaDataset').textContent = fileName;
+        
         document.getElementById('metaPaises').textContent = paises.length;
         document.getElementById('metaAnios').textContent = anios.length ? `${Math.min(...anios)} - ${Math.max(...anios)}` : '--';
+        
+        console.log('✅ Datos cargados:', datos.length);
+        console.log('✅ Países:', paises.length);
+        console.log('✅ Años:', anios.length);
+        
     } catch (err) {
-        alert("Error: " + err.message);
-        console.error(err);
+        mostrarNotificacion("Error cargando datos: " + err.message, 'error');
+        console.error('Error detallado:', err);
     } finally {
         setLoading(false);
     }
 }
 
 function poblarSelects(){
-    const paisComp1 = document.getElementById('paisComp1');
-    const paisComp2 = document.getElementById('paisComp2');
-    const paisFiltroAnios = document.getElementById('paisFiltroAnios');
-    const anioComp1 = document.getElementById('anioComp1');
-    const anioComp2 = document.getElementById('anioComp2');
-
-    // limpiar
-    [paisComp1,paisComp2,paisFiltroAnios].forEach(s => s.innerHTML = '<option value="">(sin seleccionar)</option>');
-    [anioComp1, anioComp2].forEach(s => s.innerHTML = '<option value="">(sin seleccionar)</option>');
-
-    paises.forEach(p => {
-        const opt1 = document.createElement('option'); opt1.value = p; opt1.text = p;
-        const opt2 = document.createElement('option'); opt2.value = p; opt2.text = p;
-        const opt3 = document.createElement('option'); opt3.value = p; opt3.text = p;
-        paisComp1.appendChild(opt1);
-        paisComp2.appendChild(opt2);
-        paisFiltroAnios.appendChild(opt3);
+    const selects = [
+        'paisComp1', 'paisComp2', 'paisFiltroAnios', 'anioComp1', 'anioComp2', 'anioCompPais'
+    ];
+    
+    // Limpiar selects
+    selects.forEach(selectId => {
+        const select = document.getElementById(selectId);
+        if (select) {
+            select.innerHTML = '<option value="">Selecciona...</option>';
+        }
     });
 
+    // Poblar países
+    paises.forEach(p => {
+        const opt1 = document.createElement('option'); 
+        opt1.value = p; 
+        opt1.textContent = p;
+        
+        const opt2 = document.createElement('option'); 
+        opt2.value = p; 
+        opt2.textContent = p;
+        
+        const opt3 = document.createElement('option'); 
+        opt3.value = p; 
+        opt3.textContent = p;
+        
+        if (document.getElementById('paisComp1')) document.getElementById('paisComp1').appendChild(opt1);
+        if (document.getElementById('paisComp2')) document.getElementById('paisComp2').appendChild(opt2);
+        if (document.getElementById('paisFiltroAnios')) document.getElementById('paisFiltroAnios').appendChild(opt3);
+    });
+
+    // Poblar años
     anios.forEach(a => {
-        const o1 = document.createElement('option'); o1.value = a; o1.text = a;
-        const o2 = document.createElement('option'); o2.value = a; o2.text = a;
-        anioComp1.appendChild(o1);
-        anioComp2.appendChild(o2);
+        const o1 = document.createElement('option'); 
+        o1.value = a; 
+        o1.textContent = a;
+        
+        const o2 = document.createElement('option'); 
+        o2.value = a; 
+        o2.textContent = a;
+        
+        const o3 = document.createElement('option'); 
+        o3.value = a; 
+        o3.textContent = a;
+        
+        if (document.getElementById('anioComp1')) document.getElementById('anioComp1').appendChild(o1);
+        if (document.getElementById('anioComp2')) document.getElementById('anioComp2').appendChild(o2);
+        if (document.getElementById('anioCompPais')) document.getElementById('anioCompPais').appendChild(o3);
     });
 }
 
-/* ------------------------------
-   BUSCADOR DE PAIS (texto + sugerencias)
-   ------------------------------ */
+// Funciones de búsqueda y comparación
 function mostrarSugerencias(texto){
     const cont = document.getElementById('sugerencias');
+    if (!cont) return;
+    
     cont.innerHTML = '';
-    if (!texto || texto.trim().length < 2) return;
-    const q = texto.trim().toLowerCase();
-    const matches = paises.filter(p => p.toLowerCase().includes(q)).slice(0,8);
-    if (matches.length === 0) {
-        cont.innerHTML = '<div class="sugerencia-item">No se encontraron países</div>';
+    if (!texto || texto.trim().length < 2) {
+        cont.classList.add('hidden');
         return;
     }
-    cont.innerHTML = matches.map(p => `<div class="sugerencia-item" data-pais="${escapeHtml(p)}">${p}</div>`).join('');
-    // delegación de eventos
-    cont.querySelectorAll('.sugerencia-item').forEach(el => {
+    
+    const q = texto.trim().toLowerCase();
+    const matches = paises.filter(p => p.toLowerCase().includes(q));
+    
+    if (matches.length === 0) {
+        cont.innerHTML = '<div class="sugerencia-item">No se encontraron países</div>';
+    } else {
+        cont.innerHTML = matches.map(p => 
+            `<div class="sugerencia-item" data-pais="${escapeHtml(p)}">
+                <i class="fas fa-globe-americas"></i> ${p}
+            </div>`
+        ).join('');
+        
+        cont.innerHTML += `
+            <div class="sugerencia-item info">
+                <i class="fas fa-info-circle"></i> 
+                ${matches.length} países encontrados
+            </div>
+        `;
+    }
+    
+    cont.classList.remove('hidden');
+    
+    cont.querySelectorAll('.sugerencia-item:not(.info)').forEach(el => {
         el.addEventListener('click', (e) => {
             const pais = e.currentTarget.getAttribute('data-pais');
             document.getElementById('paisInput').value = pais;
-            cont.innerHTML = '';
+            cont.classList.add('hidden');
             buscarPorTexto();
         });
     });
 }
 
-function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function escapeHtml(s){ 
+    if (!s) return '';
+    return s.replace(/&/g,'&amp;')
+            .replace(/</g,'&lt;')
+            .replace(/>/g,'&gt;')
+            .replace(/"/g,'&quot;')
+            .replace(/'/g,'&#039;'); 
+}
 
 function buscarPorTexto(){
     const q = document.getElementById('paisInput').value.trim();
-    if (!q) { alert('Escribe el nombre del país para buscar.'); return; }
-    // buscar país exacto preferente, sino primera coincidencia
-    const encontrado = paises.find(p => p.toLowerCase() === q.toLowerCase()) ||
-                      paises.find(p => p.toLowerCase().includes(q.toLowerCase()));
-    if (!encontrado) { alert('País no encontrado. Revisa la ortografía.'); return; }
-    // filtrar datos del país; año opcional (si usuario eligió en campos de comparación de años)
     const anio1 = document.getElementById('anioComp1').value;
     const anio2 = document.getElementById('anioComp2').value;
-    let resultados = datos.filter(d => d.pais === encontrado);
-    if (anio1) resultados = resultados.filter(r => r.año === Number(anio1));
-    if (anio2) resultados = resultados.filter(r => r.año === Number(anio2));
-    mostrarResultados(resultados, `País: ${encontrado}`);
-    ultimoFiltro = { type: 'pais', descripcion: encontrado };
+
+    // Permitir búsqueda solo por años sin necesidad de país
+    if (!q && (!anio1 && !anio2)) { 
+        mostrarNotificacion('Escribe el nombre del país o selecciona al menos un año para buscar.', 'error');
+        return; 
+    }
+
+    let resultados = [];
+    let titulo = 'Resultados';
+
+    // CASO: Solo años (sin país)
+    if (!q && (anio1 || anio2)) {
+        if (anio1 && anio2) {
+            resultados = datos.filter(d => d.año === Number(anio1) || d.año === Number(anio2));
+            titulo = `Años: ${anio1} y ${anio2}`;
+            ultimoFiltro = { type: 'filtro_anios', descripcion: `anios_${anio1}_${anio2}` };
+        } else if (anio1) {
+            resultados = datos.filter(d => d.año === Number(anio1));
+            titulo = `Año: ${anio1}`;
+            ultimoFiltro = { type: 'filtro_anios', descripcion: `anio_${anio1}` };
+        } else if (anio2) {
+            resultados = datos.filter(d => d.año === Number(anio2));
+            titulo = `Año: ${anio2}`;
+            ultimoFiltro = { type: 'filtro_anios', descripcion: `anio_${anio2}` };
+        }
+    } 
+    // CASO: País con/sin años
+    else if (q) {
+        const encontrado = paises.find(p => p.toLowerCase() === q.toLowerCase()) ||
+                                paises.find(p => p.toLowerCase().includes(q.toLowerCase()));
+        if (!encontrado) { 
+            mostrarNotificacion('País no encontrado. Revisa la ortografía.', 'error');
+            return; 
+        }
+        
+        resultados = datos.filter(d => d.pais === encontrado);
+        if (anio1) resultados = resultados.filter(r => r.año === Number(anio1));
+        if (anio2) resultados = resultados.filter(r => r.año === Number(anio2));
+        
+        titulo = `País: ${encontrado}`;
+        if (anio1 || anio2) {
+            titulo += ` - Años: ${anio1 || ''}${anio1 && anio2 ? ' y ' : ''}${anio2 || ''}`;
+        }
+        
+        ultimoFiltro = { type: 'pais', descripcion: encontrado + (anio1 || anio2 ? `_anios_${anio1 || ''}_${anio2 || ''}` : '') };
+    }
+
+    if (resultados.length === 0) {
+        mostrarNotificacion('No se encontraron datos con los filtros seleccionados.', 'error');
+        return;
+    }
+
+    mostrarResultados(resultados, titulo);
 }
 
-/* ------------------------------
-   COMPARAR PAISES
-   - ambos países son requeridos (puedes cambiar a >=1 si quieres comparar con dataset completo)
-   - años opcionales (si eliges año1 o año2 filtra por ellos)
-   ------------------------------ */
 function compararPaises(){
     const p1 = document.getElementById('paisComp1').value;
     const p2 = document.getElementById('paisComp2').value;
-    if (!p1 || !p2) { alert('Selecciona dos países para comparar.'); return; }
-    if (p1 === p2) { alert('Selecciona países diferentes.'); return; }
+    if (!p1 || !p2) { 
+        mostrarNotificacion('Selecciona dos países para comparar.', 'error');
+        return; 
+    }
+    if (p1 === p2) { 
+        mostrarNotificacion('Selecciona países diferentes.', 'error');
+        return; 
+    }
 
-    const a1 = document.getElementById('anioComp1').value;
-    const a2 = document.getElementById('anioComp2').value;
-
+    const anioPais = document.getElementById('anioCompPais').value;
     let datos1 = datos.filter(d => d.pais === p1);
     let datos2 = datos.filter(d => d.pais === p2);
-    if (a1) datos1 = datos1.filter(d => d.año === Number(a1));
-    if (a2) datos2 = datos2.filter(d => d.año === Number(a2));
 
-    if (datos1.length === 0 || datos2.length === 0) { alert('No hay datos suficientes para la comparación.'); return; }
+    if (anioPais) {
+        datos1 = datos1.filter(d => d.año === Number(anioPais));
+        datos2 = datos2.filter(d => d.año === Number(anioPais));
+    }
 
-    // crear dataset combinado para graficar y tabla
-    const combinado = [...datos1.map(d=>({pais:p1,...d})), ...datos2.map(d=>({pais:p2,...d}))];
-    mostrarResultados(combinado, `Comparación: ${p1} vs ${p2}`);
+    if (datos1.length === 0 || datos2.length === 0) { 
+        mostrarNotificacion('No hay datos suficientes para la comparación.', 'error');
+        return; 
+    }
+
+    const combinado = [...datos1, ...datos2];
+    mostrarResultadosComparativos(combinado, `Comparación: ${p1} vs ${p2}`, [p1, p2]);
     ultimoFiltro = { type: 'comparacion_paises', descripcion: `${p1}_vs_${p2}` };
 }
 
-/* ------------------------------
-   COMPARAR AÑOS
-   - require dos años
-   - país(es) opcionales (multi-select)
-   ------------------------------ */
 function compararAnios(){
     const y1 = document.getElementById('anioComp1').value;
     const y2 = document.getElementById('anioComp2').value;
-    if (!y1 || !y2) { alert('Selecciona dos años para comparar.'); return; }
-    if (y1 === y2) { alert('Selecciona años diferentes.'); return; }
+    if (!y1 || !y2) { 
+        mostrarNotificacion('Selecciona dos años para comparar.', 'error');
+        return; 
+    }
+    if (y1 === y2) { 
+        mostrarNotificacion('Selecciona años diferentes.', 'error');
+        return; 
+    }
 
-    const paisesFiltro = Array.from(document.getElementById('paisFiltroAnios').selectedOptions).map(o=>o.value);
-
+    const paisesFiltro = Array.from(document.getElementById('paisFiltroAnios').selectedOptions).map(o => o.value);
     let datosY1 = datos.filter(d => d.año === Number(y1));
     let datosY2 = datos.filter(d => d.año === Number(y2));
-    if (paisesFiltro.length) {
+    
+    if (paisesFiltro.length > 0 && paisesFiltro[0] !== "") {
         datosY1 = datosY1.filter(d => paisesFiltro.includes(d.pais));
         datosY2 = datosY2.filter(d => paisesFiltro.includes(d.pais));
     }
 
-    if (datosY1.length === 0 || datosY2.length === 0) { alert('No hay datos suficientes para comparar esos años con los filtros seleccionados.'); return; }
+    if (datosY1.length === 0 || datosY2.length === 0) { 
+        mostrarNotificacion('No hay datos suficientes para comparar esos años con los filtros seleccionados.', 'error');
+        return; 
+    }
 
-    // combinamos y usamos "pais" como serie para plot comparativo por países
-    const combinado = [...datosY1.map(d=>({...d, etiqueta:`${d.pais} (${y1})`})), ...datosY2.map(d=>({...d, etiqueta:`${d.pais} (${y2})`}))];
-    mostrarResultados(combinado, `Comparación Años: ${y1} vs ${y2}`);
+    const combinado = [...datosY1, ...datosY2];
+    mostrarResultadosComparativos(combinado, `Comparación Años: ${y1} vs ${y2}`, [`Año ${y1}`, `Año ${y2}`]);
     ultimoFiltro = { type: 'comparacion_anios', descripcion: `${y1}_vs_${y2}` };
 }
 
-/* ------------------------------
-   Mostrar resultados: estadísticas + charts + tabla
-   Recibe: arreglo de objetos como {pais, año, valor} (o con propiedades extra)
-   ------------------------------ */
-function mostrarResultados(arr, titulo = 'Resultados'){
-    // ordenar por año
-    const ordenado = arr.slice().sort((a,b)=> a.año - b.año);
-    ultimoResultado = ordenado.map(o => ({pais:o.pais, año:o.año, valor:o.valor}));
+// Función para mostrar resultados con estadísticas comparativas
+function mostrarResultadosComparativos(arr, titulo, grupos) {
+    const ordenado = arr.slice().sort((a,b) => a.año - b.año);
+    ultimoResultado = ordenado.map(o => ({pais: o.pais, año: o.año, valor: o.valor}));
 
-    // Stats globales del conjunto mostrado (sobre todos los valores)
+    // Mostrar sección de resultados
+    document.getElementById('resultsSection').classList.remove('hidden');
+    document.getElementById('tituloResultados').textContent = titulo;
+
+    // Calcular estadísticas globales
     const valores = ordenado.map(r => r.valor).filter(v => !isNaN(v));
     const stats = calcularEstadisticas(valores);
 
-    // UI
-    document.getElementById('resultadosSection').classList.remove('hidden');
-    document.getElementById('tituloResultados').textContent = titulo;
-
-    // resumen estadístico (máximo, mínimo, suma, promedio, moda, varianza, desv)
+    // Mostrar TODAS las estadísticas globales
     const resumen = document.getElementById('statsResumen');
     resumen.innerHTML = `
-        <div class="stat-card">Máx: ${formatoNum(stats.max)}</div>
-        <div class="stat-card">Mín: ${formatoNum(stats.min)}</div>
-        <div class="stat-card">Suma: ${formatoNum(stats.sum)}</div>
-        <div class="stat-card">Prom: ${formatoNum(stats.mean)}</div>
-        <div class="stat-card">Moda: ${formatMode(stats.mode)}</div>
-        <div class="stat-card">Var: ${formatSmall(stats.variance)}</div>
-        <div class="stat-card">Desv: ${formatSmall(stats.std)}</div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.max}">${formatoNum(stats.max)}</div>
+            <div class="stat-label">Máximo</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.min}">${formatoNum(stats.min)}</div>
+            <div class="stat-label">Mínimo</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.sum}">${formatoNum(stats.sum)}</div>
+            <div class="stat-label">Suma Total</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.mean}">${formatoNum(stats.mean)}</div>
+            <div class="stat-label">Promedio</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.mode}">${formatMode(stats.mode)}</div>
+            <div class="stat-label">Moda</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.variance}">${formatSmall(stats.variance)}</div>
+            <div class="stat-label">Varianza</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.std}">${formatSmall(stats.std)}</div>
+            <div class="stat-label">Desviación Estándar</div>
+        </div>
     `;
 
-    // rellenar tabla
-    const tbody = document.getElementById('tablaBody');
-    tbody.innerHTML = ordenado.map(r => `<tr><td>${r.año}</td><td>${escapeHtml(r.pais)}</td><td>${formatoNum(r.valor)}</td></tr>`).join('');
+    // Calcular y mostrar estadísticas comparativas por grupo
+    const statsComparativas = calcularEstadisticasComparativas(arr, grupos);
+    mostrarEstadisticasComparativas(statsComparativas, grupos);
 
-    // charts
+    // Actualizar tabla
+    const tbody = document.getElementById('tablaBody');
+    tbody.innerHTML = ordenado.map(r => 
+        `<tr>
+            <td>${r.año}</td>
+            <td>${escapeHtml(r.pais)}</td>
+            <td>${formatoNum(r.valor)}</td>
+        </tr>`
+    ).join('');
+
+    // Generar gráficos
     generarLineChart(ordenado, stats);
     generarScatter(ordenado, stats);
     generarHist(ordenado, stats);
 }
 
-/* ------------------------------
-   Estadísticas (usa simple-statistics global ss)
-   ------------------------------ */
+// Función para calcular estadísticas comparativas
+function calcularEstadisticasComparativas(datos, grupos) {
+    const resultado = {};
+    
+    grupos.forEach(grupo => {
+        let datosFiltrados;
+        
+        if (grupo.startsWith('Año ')) {
+            // Es un año
+            const anio = parseInt(grupo.replace('Año ', ''));
+            datosFiltrados = datos.filter(d => d.año === anio);
+        } else {
+            // Es un país
+            datosFiltrados = datos.filter(d => d.pais === grupo);
+        }
+        
+        const valores = datosFiltrados.map(d => d.valor).filter(v => !isNaN(v));
+        resultado[grupo] = calcularEstadisticas(valores);
+    });
+    
+    return resultado;
+}
+
+// Función para mostrar estadísticas comparativas
+function mostrarEstadisticasComparativas(statsComparativas, grupos) {
+    const container = document.getElementById('statsComparison');
+    const comparativeSection = document.getElementById('comparativeStats');
+    
+    comparativeSection.classList.remove('hidden');
+    
+    container.innerHTML = grupos.map(grupo => {
+        const stats = statsComparativas[grupo];
+        return `
+            <div class="country-stats">
+                <h4>${grupo}</h4>
+                <div class="stat-row">
+                    <span class="stat-name">Máximo:</span>
+                    <span class="stat-number">${formatoNum(stats.max)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Mínimo:</span>
+                    <span class="stat-number">${formatoNum(stats.min)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Suma:</span>
+                    <span class="stat-number">${formatoNum(stats.sum)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Promedio:</span>
+                    <span class="stat-number">${formatoNum(stats.mean)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Moda:</span>
+                    <span class="stat-number">${formatMode(stats.mode)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Varianza:</span>
+                    <span class="stat-number">${formatSmall(stats.variance)}</span>
+                </div>
+                <div class="stat-row">
+                    <span class="stat-name">Desviación:</span>
+                    <span class="stat-number">${formatSmall(stats.std)}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Función principal para mostrar resultados
+function mostrarResultados(arr, titulo = 'Resultados'){
+    const ordenado = arr.slice().sort((a,b) => a.año - b.año);
+    ultimoResultado = ordenado.map(o => ({pais: o.pais, año: o.año, valor: o.valor}));
+
+    document.getElementById('resultsSection').classList.remove('hidden');
+    document.getElementById('tituloResultados').textContent = titulo;
+    document.getElementById('comparativeStats').classList.add('hidden');
+
+    const valores = ordenado.map(r => r.valor).filter(v => !isNaN(v));
+    const stats = calcularEstadisticas(valores);
+
+    // Mostrar TODAS las estadísticas básicas
+    const resumen = document.getElementById('statsResumen');
+    resumen.innerHTML = `
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.max}">${formatoNum(stats.max)}</div>
+            <div class="stat-label">Máximo</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.min}">${formatoNum(stats.min)}</div>
+            <div class="stat-label">Mínimo</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.sum}">${formatoNum(stats.sum)}</div>
+            <div class="stat-label">Suma Total</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.mean}">${formatoNum(stats.mean)}</div>
+            <div class="stat-label">Promedio</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.mode}">${formatMode(stats.mode)}</div>
+            <div class="stat-label">Moda</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.variance}">${formatSmall(stats.variance)}</div>
+            <div class="stat-label">Varianza</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-value" title="${stats.std}">${formatSmall(stats.std)}</div>
+            <div class="stat-label">Desviación Estándar</div>
+        </div>
+    `;
+
+    const tbody = document.getElementById('tablaBody');
+    tbody.innerHTML = ordenado.map(r => 
+        `<tr>
+            <td>${r.año}</td>
+            <td>${escapeHtml(r.pais)}</td>
+            <td>${formatoNum(r.valor)}</td>
+        </tr>`
+    ).join('');
+
+    generarLineChart(ordenado, stats);
+    generarScatter(ordenado, stats);
+    generarHist(ordenado, stats);
+}
+
+// Funciones de utilidad
 function calcularEstadisticas(vals) {
-    if (!vals || vals.length === 0) return {max:null,min:null,sum:0,mean:null,mode:null,variance:null,std:null,count:0};
+    if (!vals || vals.length === 0) return {max:0,min:0,sum:0,mean:0,mode:0,variance:0,std:0,count:0};
     const max = Math.max(...vals);
     const min = Math.min(...vals);
     const sum = vals.reduce((a,b)=>a+b,0);
-    const mean = ss.mean(vals);
+    const mean = vals.length > 0 ? ss.mean(vals) : 0;
     const mode = calcularModa(vals);
     const variance = vals.length>1 ? ss.variance(vals) : 0;
     const std = vals.length>1 ? ss.standardDeviation(vals) : 0;
     return {max,min,sum,mean,mode,variance,std,count:vals.length};
 }
+
 function calcularModa(arr){
-    // ss.mode throws if multimodal; usar nuestro cálculo que devuelve una moda (o null)
     try {
         return ss.mode(arr);
     } catch(e){
-        // calculo manual: frecuencia y devolver el valor con mayor freq
         const frec = {};
         arr.forEach(v=> frec[v] = (frec[v]||0)+1);
         let maxf=0, mode=null;
@@ -268,77 +533,107 @@ function calcularModa(arr){
     }
 }
 
-/* ------------------------------
-   Formateo numérico
-   ------------------------------ */
 function formatoNum(n){
     if (n === null || n === undefined || isNaN(n)) return 'N/A';
-    return new Intl.NumberFormat('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+    
+    // Para números muy grandes, usar notación científica
+    if (Math.abs(n) >= 1e9) {
+        return n.toExponential(2);
+    }
+    
+    // Para números grandes, usar separadores de miles
+    if (Math.abs(n) >= 1000) {
+        return new Intl.NumberFormat('es-ES', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0
+        }).format(n);
+    }
+    
+    return new Intl.NumberFormat('es-ES', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    }).format(n);
 }
+
 function formatSmall(n){
     if (n === null || n === undefined || isNaN(n)) return 'N/A';
+    
+    // Para números muy pequeños o muy grandes en varianza/desviación
+    if (Math.abs(n) >= 1e6 || (Math.abs(n) < 1e-6 && n !== 0)) {
+        return n.toExponential(2);
+    }
+    
     return n.toFixed(2);
 }
+
 function formatMode(m){
     if (m === null || m === undefined || isNaN(m)) return 'N/A';
     return formatoNum(m);
 }
 
-/* ------------------------------
-   Charts
-   - Line: series por país (agrupa por pais)
-   - Scatter: año vs valor (puntos)
-   - Hist: bins
-   Resaltamos punto max y min (si aplican) cambiando puntos individuales.
-   ------------------------------ */
+// Funciones de gráficos
 function generarLineChart(data, stats){
     const ctx = document.getElementById('lineChart').getContext('2d');
     if (charts.line) charts.line.destroy();
 
-    // agrupar por país
     const grupos = {};
     data.forEach(r => {
         if (!grupos[r.pais]) grupos[r.pais] = [];
         grupos[r.pais].push(r);
     });
 
-    const datasets = [];
-    const paleta = generarPaleta(Object.keys(grupos).length);
-    let i=0;
-    for (const pais in grupos){
-        const serie = grupos[pais].slice().sort((a,b)=>a.año-b.año);
-        const labels = serie.map(s=>s.año);
-        const dataPoints = serie.map(s => s.valor);
-        // build point styles to highlight max/min
-        const pointBg = dataPoints.map(v => v === stats.max ? paleta[i] : paleta[i]+'88');
-        const pointRadius = dataPoints.map(v => v === stats.max || v === stats.min ? 6 : 3);
+    const paisesOrdenados = Object.keys(grupos).sort((a, b) => {
+        const sumaA = grupos[a].reduce((sum, d) => sum + d.valor, 0);
+        const sumaB = grupos[b].reduce((sum, d) => sum + d.valor, 0);
+        return sumaB - sumaA;
+    });
 
+    const paisesMostrar = paisesOrdenados.slice(0, 6);
+    const datasets = [];
+    const paleta = ['#4361ee', '#3a0ca3', '#7209b7', '#f72585', '#4cc9f0', '#4895ef'];
+
+    paisesMostrar.forEach((pais, i) => {
+        const serie = grupos[pais].slice().sort((a, b) => a.año - b.año);
+        
         datasets.push({
             label: pais,
-            data: serie.map(s => ({x:s.año, y:s.valor})),
+            data: serie.map(s => ({x: s.año, y: s.valor})),
             borderColor: paleta[i],
-            backgroundColor: paleta[i] + '22',
-            tension: 0.25,
-            pointBackgroundColor: pointBg,
-            pointRadius: pointRadius,
-            showLine: true,
+            backgroundColor: paleta[i] + '20',
+            borderWidth: 3,
+            tension: 0.4,
+            fill: false
         });
-        i++;
-    }
+    });
 
     charts.line = new Chart(ctx, {
         type: 'line',
         data: { datasets },
         options: {
-            parsing: false,
-            normalized: true,
+            responsive: true,
+            maintainAspectRatio: false,
             plugins: {
                 legend: { position: 'bottom' },
-                tooltip: { mode: 'nearest', intersect: false }
+                tooltip: { mode: 'index', intersect: false }
             },
             scales: {
-                x: { type: 'linear', title: { display:true, text:'Año' }, ticks: {precision:0} },
-                y: { title: { display:true, text:'Valor' } }
+                x: { 
+                    type: 'linear', 
+                    title: { display: true, text: 'Año' },
+                    ticks: {
+                        callback: function(value) {
+                            return value;
+                        }
+                    }
+                },
+                y: { 
+                    title: { display: true, text: 'Valor' },
+                    ticks: {
+                        callback: function(value) {
+                            return formatoNum(value);
+                        }
+                    }
+                }
             }
         }
     });
@@ -348,41 +643,51 @@ function generarScatter(data, stats){
     const ctx = document.getElementById('scatterChart').getContext('2d');
     if (charts.scatter) charts.scatter.destroy();
 
-    // usar colores por país
-    const grupos = {};
-    data.forEach(r => {
-        const key = r.pais || 'N/A';
-        if (!grupos[key]) grupos[key] = [];
-        grupos[key].push(r);
-    });
-    const paleta = generarPaleta(Object.keys(grupos).length);
-    let i=0;
-    const datasets = [];
-    for (const key in grupos){
-        const puntos = grupos[key].map(p => ({
-            x: p.año,
-            y: p.valor,
-            pais: p.pais
-        }));
-        // highlight max/min by increasing radius and color
-        datasets.push({
-            label: key,
-            data: puntos,
-            pointRadius: puntos.map(p => p.y === stats.max || p.y === stats.min ? 7 : 4),
-            pointBackgroundColor: puntos.map(p => p.y === stats.max ? '#16a34a' : (p.y === stats.min ? '#ef4444' : paleta[i])),
-            showLine: false
-        });
-        i++;
-    }
+    // Crear datos para scatter plot - dispersión de todos los puntos
+    const scatterData = data.map(d => ({
+        x: d.año,
+        y: d.valor,
+        label: `${d.pais} - ${d.año}`
+    }));
 
     charts.scatter = new Chart(ctx, {
         type: 'scatter',
-        data: { datasets },
+        data: {
+            datasets: [{
+                label: 'Dispersión de Datos',
+                data: scatterData,
+                backgroundColor: '#4361ee',
+                pointRadius: 6,
+                pointHoverRadius: 8
+            }]
+        },
         options: {
-            plugins: { legend:{ position:'bottom' }, tooltip:{ callbacks:{ label(ctx){ return `${ctx.raw.pais || ''} — ${ctx.raw.x}: ${formatoNum(ctx.raw.y)}` } } } },
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { 
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: function(context) {
+                            const punto = scatterData[context.dataIndex];
+                            return `Valor: ${formatoNum(context.raw.y)} - Año: ${context.raw.x}`;
+                        }
+                    }
+                }
+            },
             scales: {
-                x: { title:{ display:true, text:'Año' }, ticks:{precision:0} },
-                y: { title:{ display:true, text:'Valor' } }
+                x: { 
+                    title: { display: true, text: 'Año' },
+                    type: 'linear'
+                },
+                y: { 
+                    title: { display: true, text: 'Valor' },
+                    ticks: {
+                        callback: function(value) {
+                            return formatoNum(value);
+                        }
+                    }
+                }
             }
         }
     });
@@ -392,84 +697,204 @@ function generarHist(data, stats){
     const ctx = document.getElementById('histChart').getContext('2d');
     if (charts.hist) charts.hist.destroy();
 
-    const vals = data.map(d => d.valor).filter(v=>!isNaN(v));
+    const vals = data.map(d => d.valor).filter(v => !isNaN(v));
     if (vals.length === 0) return;
-    const binCount = Math.min(12, Math.ceil(Math.sqrt(vals.length))); // regla simple
+
+    const binCount = Math.min(10, Math.ceil(Math.sqrt(vals.length)));
     const min = Math.min(...vals);
     const max = Math.max(...vals);
     const binSize = (max - min) / binCount || 1;
     const bins = Array(binCount).fill(0);
+    
     vals.forEach(v => {
-        const idx = Math.min(Math.floor((v - min)/binSize), binCount-1);
-        bins[idx] = bins[idx] + 1;
+        const idx = Math.min(Math.floor((v - min) / binSize), binCount - 1);
+        bins[idx]++;
     });
-    const labels = bins.map((_,i) => {
-        const a = min + i*binSize;
+
+    const labels = bins.map((_, i) => {
+        const a = min + i * binSize;
         const b = a + binSize;
-        return `${a.toFixed(2)} - ${b.toFixed(2)}`;
+        return `${formatoNum(a)} - ${formatoNum(b)}`;
     });
 
     charts.hist = new Chart(ctx, {
         type: 'bar',
         data: {
             labels,
-            datasets: [{ label:'Frecuencia', data: bins, backgroundColor:'#8e44ad88', borderColor:'#8e44ad' }]
+            datasets: [{ 
+                label: 'Frecuencia', 
+                data: bins, 
+                backgroundColor: '#4361ee',
+                borderColor: '#3a0ca3',
+                borderWidth: 1
+            }]
         },
         options: {
-            plugins: { legend:{ display:false } },
-            scales: { y:{ beginAtZero:true, title:{display:true, text:'Frecuencia'} }, x:{ title:{display:true, text:'Rango de valores'} } }
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { 
+                y: { 
+                    beginAtZero: true, 
+                    title: { display: true, text: 'Frecuencia' } 
+                }, 
+                x: { 
+                    title: { display: true, text: 'Rango de Valores' },
+                    ticks: {
+                        maxRotation: 45,
+                        minRotation: 45
+                    }
+                } 
+            }
         }
     });
 }
 
-/* ------------------------------
-   Exportar XLSX (SheetJS)
-   - usa ultimoResultado para exportar
-   - nombre de archivo según ultimoFiltro
-   ------------------------------ */
-function exportarExcel(){
-    if (!ultimoResultado || ultimoResultado.length === 0) { alert('No hay datos para exportar.'); return; }
-    const data = ultimoResultado.map(r => ({País: r.pais, Año: r.año, Valor: r.valor}));
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Datos');
-
-    // Generar nombre de archivo
-    let nombre = 'AnalisisDatos';
-    if (ultimoFiltro && ultimoFiltro.type){
-        if (ultimoFiltro.type === 'pais') nombre = `Datos_${ultimoFiltro.descripcion}`;
-        else if (ultimoFiltro.type === 'comparacion_paises') nombre = `Comparacion_Paises_${ultimoFiltro.descripcion}`;
-        else if (ultimoFiltro.type === 'comparacion_anios') nombre = `Comparacion_Anios_${ultimoFiltro.descripcion}`;
-    }
-    nombre = nombre.replace(/\s+/g,'_') + '.xlsx';
-    XLSX.writeFile(wb, nombre);
-}
-
-/* ------------------------------
-   Utilidades
-   ------------------------------ */
-function limpiarFiltros(){
+// Función para limpiar filtros completamente
+function limpiarFiltros() {
+    // Limpiar inputs y selects
     document.getElementById('paisInput').value = '';
-    document.getElementById('sugerencias').innerHTML = '';
+    const sugerencias = document.getElementById('sugerencias');
+    if (sugerencias) {
+        sugerencias.innerHTML = '';
+        sugerencias.classList.add('hidden');
+    }
+    
+    // Limpiar selects de comparación
     document.getElementById('paisComp1').selectedIndex = 0;
     document.getElementById('paisComp2').selectedIndex = 0;
     document.getElementById('anioComp1').selectedIndex = 0;
     document.getElementById('anioComp2').selectedIndex = 0;
-    Array.from(document.getElementById('paisFiltroAnios').options).forEach(o => o.selected = false);
-    document.getElementById('resultadosSection').classList.add('hidden');
+    document.getElementById('anioCompPais').selectedIndex = 0;
+    
+    // Limpiar select múltiple
+    const paisFiltroAnios = document.getElementById('paisFiltroAnios');
+    if (paisFiltroAnios) {
+        Array.from(paisFiltroAnios.options).forEach(o => o.selected = false);
+    }
+    
+    // Ocultar resultados
+    document.getElementById('resultsSection').classList.add('hidden');
+    const comparativeStats = document.getElementById('comparativeStats');
+    if (comparativeStats) {
+        comparativeStats.classList.add('hidden');
+    }
+    
+    // Limpiar variables globales
     ultimoResultado = [];
-    ultimoFiltro = { type:null, descripcion:'' };
-    // destroy charts
-    Object.values(charts).forEach(c => { if (c) c.destroy(); });
+    ultimoFiltro = { type: null, descripcion: '' };
+    
+    // Destruir gráficos
+    Object.values(charts).forEach(c => {
+        if (c) c.destroy();
+    });
+    
+    // Mostrar mensaje de confirmación
+    mostrarNotificacion('Filtros limpiados correctamente', 'success');
 }
 
-function generarPaleta(n) {
-    // devuelve n colores hex; simple aproximación
-    const base = ['#2d89ef','#ff7a59','#16a34a','#ffc107','#8e44ad','#e67e22','#06b6d4','#ef4444','#0ea5a4'];
-    if (n <= base.length) return base.slice(0,n);
-    const out = [];
-    for (let i=0;i<n;i++) out.push(base[i%base.length]);
-    return out;
+// Función para exportar reporte completo (tabla + gráficos)
+async function exportarReporteCompleto() {
+    if (!ultimoResultado || ultimoResultado.length === 0) {
+        mostrarNotificacion('No hay datos para exportar', 'error');
+        return;
+    }
+
+    try {
+        setLoading(true);
+        
+        // Crear workbook
+        const wb = XLSX.utils.book_new();
+        
+        // Hoja 1: Datos de la tabla
+        const datosTabla = ultimoResultado.map(r => ({
+            'Año': r.año,
+            'País': r.pais,
+            'Valor': r.valor
+        }));
+        const wsDatos = XLSX.utils.json_to_sheet(datosTabla);
+        XLSX.utils.book_append_sheet(wb, wsDatos, 'Datos');
+        
+        // Hoja 2: Estadísticas
+        const stats = calcularEstadisticas(ultimoResultado.map(r => r.valor));
+        const datosStats = [
+            { 'Estadística': 'Máximo', 'Valor': stats.max },
+            { 'Estadística': 'Mínimo', 'Valor': stats.min },
+            { 'Estadística': 'Suma Total', 'Valor': stats.sum },
+            { 'Estadística': 'Promedio', 'Valor': stats.mean },
+            { 'Estadística': 'Moda', 'Valor': stats.mode },
+            { 'Estadística': 'Varianza', 'Valor': stats.variance },
+            { 'Estadística': 'Desviación Estándar', 'Valor': stats.std }
+        ];
+        const wsStats = XLSX.utils.json_to_sheet(datosStats);
+        XLSX.utils.book_append_sheet(wb, wsStats, 'Estadísticas');
+        
+        // Generar nombre del archivo
+        const fecha = new Date().toISOString().split('T')[0];
+        const hora = new Date().toLocaleTimeString('es-ES', { 
+            hour: '2-digit', 
+            minute: '2-digit' 
+        }).replace(/:/g, '');
+        
+        let nombre = `Reporte_AnalyticsPro_${fecha}_${hora}.xlsx`;
+        if (ultimoFiltro && ultimoFiltro.descripcion) {
+            nombre = `Reporte_${ultimoFiltro.descripcion}_${fecha}_${hora}.xlsx`;
+        }
+        
+        // Exportar
+        XLSX.writeFile(wb, nombre);
+        mostrarNotificacion('Reporte exportado exitosamente', 'success');
+        
+    } catch (error) {
+        console.error('Error exportando reporte:', error);
+        mostrarNotificacion('Error al exportar el reporte', 'error');
+    } finally {
+        setLoading(false);
+    }
 }
 
+// Función para descargar gráficos individuales
+function descargarGrafico(chartId) {
+    const canvas = document.getElementById(chartId);
+    if (!canvas) {
+        mostrarNotificacion('Gráfico no encontrado', 'error');
+        return;
+    }
 
+    const link = document.createElement('a');
+    link.download = `grafico_${chartId}_${new Date().getTime()}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    mostrarNotificacion('Gráfico descargado correctamente', 'success');
+}
+
+// Función para mostrar notificaciones
+function mostrarNotificacion(mensaje, tipo = 'info') {
+    // Crear elemento de notificación
+    const notificacion = document.createElement('div');
+    notificacion.className = `notificacion notificacion-${tipo}`;
+    notificacion.innerHTML = `
+        <i class="fas fa-${tipo === 'success' ? 'check' : tipo === 'error' ? 'exclamation' : 'info'}-circle"></i>
+        <span>${mensaje}</span>
+    `;
+    
+    document.body.appendChild(notificacion);
+    
+    // Auto-remover después de 4 segundos
+    setTimeout(() => {
+        notificacion.style.animation = 'slideOutRight 0.3s ease-in';
+        setTimeout(() => {
+            if (notificacion.parentNode) {
+                notificacion.parentNode.removeChild(notificacion);
+            }
+        }, 300);
+    }, 4000);
+}
+
+function descargarReporteCompleto(){
+    exportarReporteCompleto();
+}
+
+function exportarExcel(){
+    exportarReporteCompleto();
+}
