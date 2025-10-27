@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AnalyticsPro · Análisis Avanzado de Datos</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/simple-statistics@7.8.3/dist/simple-statistics.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+    <div class="app">
+        <!-- Header con efecto glassmorphism -->
+        <header class="header">
+            <div class="brand">
+                <div class="logo">
+                    <i class="fas fa-chart-network"></i>
+                </div>
+                <div class="brand-text">
+                    <h1>AnalyticsPro</h1>
+                    <p>Plataforma de análisis de datos globales</p>
+                </div>
+            </div>
+            <div class="meta">
+                <div class="meta-item">
+                    <i class="fas fa-database"></i>
+                    <span>Dataset: <strong id="metaDataset">--</strong></span>
+                </div>
+                <div class="meta-item">
+                    <i class="fas fa-globe-americas"></i>
+                    <span>Países: <strong id="metaPaises">0</strong></span>
+                </div>
+                <div class="meta-item">
+                    <i class="fas fa-calendar-alt"></i>
+                    <span>Años: <strong id="metaAnios">1960 - 2024</strong></span>
+                </div>
+            </div>
+        </header>
+
+        <main>
+            <!-- Panel de búsqueda y filtros -->
+            <section class="panel glass">
+                <div class="panel-header">
+                    <h2><i class="fas fa-search"></i> Buscador y Filtros</h2>
+                    <div class="panel-actions">
+                        <button class="btn btn-secondary" id="btnLimpiar">
+                            <i class="fas fa-eraser"></i> Limpiar
+                        </button>
+                        <button class="btn btn-primary" id="btnExportar">
+                            <i class="fas fa-file-excel"></i> Exportar
+                        </button>
+                    </div>
+                </div>
+
+                <div class="filters-grid">
+                    <!-- Búsqueda por texto -->
+                    <div class="filter-group">
+                        <label for="paisInput">Buscar país</label>
+                        <div class="input-with-btn">
+                            <input id="paisInput" type="text" placeholder="Escribe el nombre del país..." />
+                            <button id="btnBuscarTexto" class="btn-icon">
+                                <i class="fas fa-search"></i>
+                            </button>
+                        </div>
+                        <div id="sugerencias" class="sugerencias"></div>
+                    </div>
+
+                    <!-- Comparación por países -->
+                    <div class="filter-group">
+                        <label>Comparación por Países</label>
+                        <div class="inline-selects">
+                            <select id="paisComp1">
+                                <option value="">Seleccionar primer país</option>
+                            </select>
+                            <select id="paisComp2">
+                                <option value="">Seleccionar segundo país</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-outline" id="btnCompararPaises">
+                            <i class="fas fa-balance-scale"></i> Comparar Países
+                        </button>
+                    </div>
+
+                    <!-- Comparación por años -->
+                    <div class="filter-group">
+                        <label>Comparación por Años</label>
+                        <div class="inline-selects">
+                            <select id="anioComp1">
+                                <option value="">Seleccionar año 1</option>
+                            </select>
+                            <select id="anioComp2">
+                                <option value="">Seleccionar año 2</option>
+                            </select>
+                        </div>
+                        <div class="multi-select-container">
+                            <label for="paisFiltroAnios">Filtrar por países (opcional):</label>
+                            <select id="paisFiltroAnios" multiple size="3"></select>
+                        </div>
+                        <button class="btn btn-outline" id="btnCompararAnios">
+                            <i class="fas fa-chart-bar"></i> Comparar Años
+                        </button>
+                    </div>
+                </div>
+
+                <div class="loading-container">
+                    <div id="loading" class="loading hidden">
+                        <div class="spinner"></div>
+                        <span>Procesando datos...</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Resultados -->
+            <section id="resultadosSection" class="panel hidden">
+                <div class="section-header">
+                    <div class="section-title">
+                        <h2 id="tituloResultados">Resultados del Análisis</h2>
+                        <div class="data-count" id="dataCount"></div>
+                    </div>
+                    <div class="stats-summary" id="statsResumen"></div>
+                </div>
+
+                <!-- Gráficos -->
+                <div class="charts-grid">
+                    <div class="chart-card glass">
+                        <div class="chart-header">
+                            <h3><i class="fas fa-chart-line"></i> Evolución Temporal</h3>
+                            <div class="chart-legend" id="lineLegend"></div>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="lineChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-card glass">
+                        <div class="chart-header">
+                            <h3><i class="fas fa-chart-scatter"></i> Dispersión</h3>
+                            <div class="chart-legend" id="scatterLegend"></div>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="scatterChart"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="chart-card glass">
+                        <div class="chart-header">
+                            <h3><i class="fas fa-chart-bar"></i> Distribución</h3>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="histChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla de datos -->
+                <div class="table-card glass">
+                    <div class="table-header">
+                        <h3><i class="fas fa-table"></i> Datos Detallados</h3>
+                        <div class="table-actions">
+                            <button class="btn btn-sm" id="btnExportTable">
+                                <i class="fas fa-download"></i> Exportar
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table id="tablaDatos">
+                            <thead>
+                                <tr>
+                                    <th>Año</th>
+                                    <th>País</th>
+                                    <th>Valor</th>
+                                    <th>Tendencia</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tablaBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="footer">
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <i class="fas fa-chart-network"></i>
+                    <span>AnalyticsPro</span>
+                </div>
+                <div class="footer-info">
+                    <small>Plataforma de análisis avanzado • Hecho con ❤️ para el análisis de datos globales</small>
+                </div>
+                <div class="footer-version">
+                    <small>v2.0 • 2024</small>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <!-- Script principal -->
+    <script src="script.js"></script>
+</body>
+</html>
